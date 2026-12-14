@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+:root {
+  --navy: #141c2b;
+  --navy-hover: #1f2a3d;
+  --gold: #c9a24b;
+  --gold-light: #d4ae5c;
+  --gold-dark: #9a7a2e;
+  --emerald: #1f5e4e;
+  --crimson: #9f2a2a;
+  --surface: #f5f7fa;
+  --surface-alt: #eef1f5;
+  --slate-body: #3a4456;
+  --slate-muted: #5b6577;
+}
+
+body {
+  background-color: var(--surface);
+  color: var(--navy);
+  font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+[dir="rtl"] body,
+[dir="rtl"] {
+  font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif;
+}
+
+.font-editorial {
+  font-family: "Fraunces", "IBM Plex Sans Arabic", Georgia, serif;
+}
+
+/* Signature Massattir subtle legal ruled-paper pattern */
+.ruled-paper {
+  background-color: #f8f9fb;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 31px,
+    rgba(20, 28, 43, 0.045) 31px,
+    rgba(20, 28, 43, 0.045) 32px
+  );
+}
+
+.ruled-paper-dark {
+  background-color: #141c2b;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 31px,
+    rgba(212, 174, 92, 0.07) 31px,
+    rgba(212, 174, 92, 0.07) 32px
+  );
+}
+
+/* Signature gold ruler bar (مساطير) */
+.gold-ruler-bar {
+  background: linear-gradient(90deg, #b8913b 0%, #dfc073 50%, #b8913b 100%);
+  position: relative;
+}
+
+.gold-ruler-ticks {
+  background-image: repeating-linear-gradient(
+    to right,
+    rgba(20, 28, 43, 0.35) 0px,
+    rgba(20, 28, 43, 0.35) 1px,
+    transparent 1px,
+    transparent 10px
+  );
+}
+
+/* Crimson circular legal stamp (Cachet) */
+.crimson-stamp {
+  border: 2px solid rgba(159, 42, 42, 0.72);
+  box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3.5px rgba(159, 42, 42, 0.45);
+  color: #9f2a2a;
+  transform: rotate(-11deg);
+}
