@@ -427,7 +427,7 @@ export function MahakimLookupCard({
 
   return (
     <section className="rounded-2xl border border-[#141c2b]/12 bg-white shadow-sm">
-      {/* Top Massattir gold ruler accent strip */}
+      {/* Top AvocatPro gold ruler accent strip */}
       <div className="gold-ruler-bar h-2 w-full overflow-hidden rounded-t-2xl">
         <div className="gold-ruler-ticks h-full w-full" />
       </div>

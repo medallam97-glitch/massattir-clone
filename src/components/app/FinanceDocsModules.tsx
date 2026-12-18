@@ -24,7 +24,10 @@ import { ModuleProps, downloadCsv, tr } from "./types";
 /* ============================================================================
  * 1. FACTURATION MODULE (Moroccan Notes d'honoraires & Notes de frais + PDF)
  * ========================================================================== */
-export function FacturationModule({ lang, db, onAction, showToast }: ModuleProps) {
+export function FacturationModule({ lang, db, userAssets = [], onAction, showToast }: ModuleProps) {
+  const logoAsset = userAssets.find((a) => a.assetType === "logo");
+  const signatureAsset = userAssets.find((a) => a.assetType === "signature");
+  const stampAsset = userAssets.find((a) => a.assetType === "stamp");
   const [statusFilter, setStatusFilter] = useState("all");
   const [showCreate, setShowCreate] = useState(false);
   const [previewInvoice, setPreviewInvoice] = useState<CabinetInvoice | null>(null);
@@ -69,7 +72,7 @@ export function FacturationModule({ lang, db, onAction, showToast }: ModuleProps
             type="button"
             onClick={() => {
               downloadCsv(
-                "massattir-facturation.csv",
+                "avocatpro-facturation.csv",
                 ["N°", "Type", "Client", "Dossier", "Date", "HT", "TVA", "TTC", "Statut"],
                 db.invoices.map((i) => [
                   i.number,
@@ -283,16 +286,25 @@ export function FacturationModule({ lang, db, onAction, showToast }: ModuleProps
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between border-b-2 border-[#141c2b] pb-4">
-              <div>
-                <h2 className="font-editorial text-xl font-bold text-[#141c2b]">
-                  {db.settings.cabinetName}
-                </h2>
-                <p className="text-xs text-[#5b6577]">
-                  {db.settings.barreau} · {db.settings.address}
-                </p>
-                <p className="mt-0.5 font-mono text-[11px] text-[#5b6577]">
-                  ICE: {db.settings.ice} · {db.settings.lawyerPhone}
-                </p>
+              <div className="flex items-start gap-3">
+                {logoAsset?.dataUrl && (
+                  <img
+                    src={logoAsset.dataUrl}
+                    alt="Logo cabinet"
+                    className="h-14 w-14 rounded-lg border border-slate-200 object-contain p-1"
+                  />
+                )}
+                <div>
+                  <h2 className="font-editorial text-xl font-bold text-[#141c2b]">
+                    {db.settings.cabinetName}
+                  </h2>
+                  <p className="text-xs text-[#5b6577]">
+                    {db.settings.barreau} · {db.settings.address}
+                  </p>
+                  <p className="mt-0.5 font-mono text-[11px] text-[#5b6577]">
+                    ICE: {db.settings.ice} · {db.settings.lawyerPhone}
+                  </p>
+                </div>
               </div>
               <div className="text-end">
                 <div className="text-xs font-bold uppercase tracking-wider text-[#9a7a2e]">
@@ -361,6 +373,35 @@ export function FacturationModule({ lang, db, onAction, showToast }: ModuleProps
                 {previewInvoice.amountInWordsAr}
               </div>
             </div>
+
+            {(signatureAsset?.dataUrl || stampAsset?.dataUrl) && (
+              <div className="mt-6 flex items-end justify-end gap-6 border-t border-slate-200 pt-4">
+                {signatureAsset?.dataUrl && (
+                  <div className="text-center">
+                    <div className="text-[10px] font-semibold uppercase text-slate-400">
+                      Signature
+                    </div>
+                    <img
+                      src={signatureAsset.dataUrl}
+                      alt="Signature avocat"
+                      className="mt-1 h-16 max-w-[140px] object-contain"
+                    />
+                  </div>
+                )}
+                {stampAsset?.dataUrl && (
+                  <div className="text-center">
+                    <div className="text-[10px] font-semibold uppercase text-slate-400">
+                      Cachet officiel
+                    </div>
+                    <img
+                      src={stampAsset.dataUrl}
+                      alt="Cachet cabinet"
+                      className="mt-1 h-20 max-w-[140px] object-contain"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="mt-6 flex justify-end gap-2 print:hidden">
               <button
@@ -479,7 +520,11 @@ export function DocumentsModule({ lang, db, onAction, showToast }: ModuleProps) 
 /* ============================================================================
  * 3. MODÈLES MODULE (Bilingual Moroccan Templates + Auto-Fill Generator!)
  * ========================================================================== */
-export function ModelesModule({ lang, db, onAction, showToast }: ModuleProps) {
+export function ModelesModule({ lang, db, userAssets = [], onAction, showToast }: ModuleProps) {
+  const logoAsset = userAssets.find((a) => a.assetType === "logo");
+  const signatureAsset = userAssets.find((a) => a.assetType === "signature");
+  const stampAsset = userAssets.find((a) => a.assetType === "stamp");
+  const [previewBranded, setPreviewBranded] = useState(false);
   const [selectedTpl, setSelectedTpl] = useState<LegalTemplate | null>(null);
   const [selectedDossierId, setSelectedDossierId] = useState(db.dossiers[0]?.id || "");
   const [generatedText, setGeneratedText] = useState("");
@@ -592,17 +637,78 @@ export function ModelesModule({ lang, db, onAction, showToast }: ModuleProps) {
               <h3 className="font-editorial text-lg font-bold text-[#141c2b]">
                 {lang === "ar" ? selectedTpl.titleAr : selectedTpl.titleFr}
               </h3>
-              <button type="button" onClick={() => setSelectedTpl(null)}>
-                <X className="h-5 w-5 text-[#5b6577]" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPreviewBranded((v) => !v)}
+                  className="rounded-lg border border-[#b48a3a]/40 bg-[#b48a3a]/10 px-2.5 py-1 text-[11px] font-bold text-[#8a6a1f]"
+                >
+                  {previewBranded
+                    ? tr(lang, "Mode Éditeur", "وضع التحرير")
+                    : tr(lang, "Aperçu Logo / Signature / Cachet", "معاينة بالشعار والتوقيع والخاتم")}
+                </button>
+                <button type="button" onClick={() => setSelectedTpl(null)}>
+                  <X className="h-5 w-5 text-[#5b6577]" />
+                </button>
+              </div>
             </div>
-            <textarea
-              dir={selectedTpl.lang === "ar" ? "rtl" : "ltr"}
-              rows={14}
-              value={generatedText}
-              onChange={(e) => setGeneratedText(e.target.value)}
-              className="mt-4 w-full rounded-xl border border-[#141c2b]/15 bg-[#f8f9fb] p-4 font-sans text-xs leading-relaxed text-[#141c2b] focus:border-[#c9a24b] focus:outline-none"
-            />
+            {previewBranded ? (
+              <div className="mt-4 max-h-[60vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-6">
+                <div className="flex items-center justify-between border-b-2 border-[#0e1a2d] pb-3">
+                  <div className="flex items-center gap-3">
+                    {logoAsset?.dataUrl && (
+                      <img
+                        src={logoAsset.dataUrl}
+                        alt="Logo"
+                        className="h-12 w-12 rounded border object-contain p-0.5"
+                      />
+                    )}
+                    <div>
+                      <div className="font-editorial text-base font-bold text-[#0e1a2d]">
+                        {db.settings.cabinetName}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {db.settings.lawyerName} · {db.settings.barreau} · {db.settings.address}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-end font-mono text-[10px] text-slate-500">
+                    {db.settings.lawyerPhone}
+                    {db.settings.ice && <div>ICE: {db.settings.ice}</div>}
+                  </div>
+                </div>
+                <pre
+                  dir={selectedTpl.lang === "ar" ? "rtl" : "ltr"}
+                  className="mt-4 whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#141c2b]"
+                >
+                  {generatedText}
+                </pre>
+                <div className="mt-6 flex items-end justify-end gap-6 border-t border-slate-100 pt-3">
+                  {signatureAsset?.dataUrl && (
+                    <img
+                      src={signatureAsset.dataUrl}
+                      alt="Signature"
+                      className="h-14 max-w-[130px] object-contain"
+                    />
+                  )}
+                  {stampAsset?.dataUrl && (
+                    <img
+                      src={stampAsset.dataUrl}
+                      alt="Cachet"
+                      className="h-16 max-w-[130px] object-contain"
+                    />
+                  )}
+                </div>
+              </div>
+            ) : (
+              <textarea
+                dir={selectedTpl.lang === "ar" ? "rtl" : "ltr"}
+                rows={14}
+                value={generatedText}
+                onChange={(e) => setGeneratedText(e.target.value)}
+                className="mt-4 w-full rounded-xl border border-[#141c2b]/15 bg-[#f8f9fb] p-4 font-sans text-xs leading-relaxed text-[#141c2b] focus:border-[#c9a24b] focus:outline-none"
+              />
+            )}
             <div className="mt-4 flex flex-wrap justify-end gap-2">
               <button
                 type="button"

@@ -126,7 +126,7 @@ export function DashboardView({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-[#141c2b]">
-                {tr(lang, "Bien démarrer avec Massattir", "ابدأ بسهولة مع مساطير")}
+                {tr(lang, "Bien démarrer avec AvocatPro", "ابدأ بسهولة مع AvocatPro")}
               </h2>
               <p className="text-xs text-[#5b6577]">
                 {completedSteps} / {onboardingSteps.length}{" "}

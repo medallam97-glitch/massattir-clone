@@ -109,7 +109,7 @@ export interface Dictionary {
 export const DICTIONARIES: Record<Lang, Dictionary> = {
   ar: {
     brandAr: "مساطير",
-    brandFr: "Massattir",
+    brandFr: "AvocatPro",
     phaseBadge: "معاينة حية · محاكم.ما",
     subtitle: "نظام تتبع الملفات القضائية والربط المباشر مع بوابة محاكم.ما للمحامين",
     toggleLang: "Français",
@@ -198,7 +198,7 @@ export const DICTIONARIES: Record<Lang, Dictionary> = {
       upcomingHearings: "الجلسات القادمة",
       activeDeadlines: "آجال قانونية حرجة",
       noHearings: "لا توجد جلسات مبرمجة حاليا",
-      stampSub: "massattir.com",
+      stampSub: "avocat.2lamarketing.com",
       trackedCount: "ملفات متتبعة",
       updatesDetected: "تحديثات جديدة",
     },
@@ -216,7 +216,7 @@ export const DICTIONARIES: Record<Lang, Dictionary> = {
   },
   fr: {
     brandAr: "مساطير",
-    brandFr: "Massattir",
+    brandFr: "AvocatPro",
     phaseBadge: "Aperçu Live · Mahakim.ma",
     subtitle: "Suivi automatisé des dossiers judiciaires et synchronisation Mahakim.ma pour avocats",
     toggleLang: "العربية",
@@ -305,7 +305,7 @@ export const DICTIONARIES: Record<Lang, Dictionary> = {
       upcomingHearings: "Prochaines audiences",
       activeDeadlines: "Délais légaux critiques",
       noHearings: "Aucune audience programmée",
-      stampSub: "massattir.com",
+      stampSub: "avocat.2lamarketing.com",
       trackedCount: "Dossiers suivis",
       updatesDetected: "Mises à jour",
     },

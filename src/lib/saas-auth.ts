@@ -2,7 +2,8 @@ import crypto from "crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
-export const SESSION_COOKIE_NAME = "massattir_session";
+export const SESSION_COOKIE_NAME = "avocatpro_session";
+const LEGACY_SESSION_COOKIE_NAME = "massattir_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 export interface SessionPayload {
@@ -15,8 +16,22 @@ export interface SessionPayload {
 
 function getSessionSecret(): string {
   return (
-    process.env.SESSION_SECRET || "massattir-dev-session-secret-change-in-prod"
+    process.env.SESSION_SECRET ||
+    "avocatpro-dev-session-secret-configure-in-production"
   );
+}
+
+export function getAppBaseUrl(): string {
+  const configured = (process.env.NEXT_PUBLIC_APP_URL || "").trim();
+  if (configured) return configured.replace(/\/+$/, "");
+  return "https://avocat.2lamarketing.com";
+}
+
+export function validatePasswordStrength(password: string): string | null {
+  if (!password || password.length < 8) {
+    return "Le mot de passe doit contenir au moins 8 caractères.";
+  }
+  return null;
 }
 
 /**
@@ -68,7 +83,9 @@ export function createSessionToken(
   return `${encoded}.${sig}`;
 }
 
-export function verifySessionToken(token?: string | null): SessionPayload | null {
+export function verifySessionToken(
+  token?: string | null
+): SessionPayload | null {
   if (!token || !token.includes(".")) return null;
   const [encoded, providedSig] = token.split(".");
   if (!encoded || !providedSig) return null;
@@ -113,11 +130,13 @@ export function setSessionCookie(res: NextResponse, token: string): void {
 }
 
 export function clearSessionCookie(res: NextResponse): void {
-  res.cookies.set(SESSION_COOKIE_NAME, "", {
+  const opts = {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    sameSite: "lax" as const,
     path: "/",
     maxAge: 0,
-  });
+  };
+  res.cookies.set(SESSION_COOKIE_NAME, "", opts);
+  res.cookies.set(LEGACY_SESSION_COOKIE_NAME, "", opts);
 }

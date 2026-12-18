@@ -1,19 +1,29 @@
 import { NextResponse } from "next/server";
 import { getSessionFromCookies } from "@/lib/saas-auth";
-import { readSaasDb, sanitizeUser } from "@/lib/saas-db";
+import {
+  evaluateUserAccess,
+  readSaasStateAsync,
+  sanitizeUser,
+} from "@/lib/saas-db";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const db = readSaasDb();
+  const db = await readSaasStateAsync();
+  const publicPlans = db.plans
+    .filter((p) => p.active)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+
   const session = await getSessionFromCookies();
 
   if (!session) {
     return NextResponse.json({
       authenticated: false,
       user: null,
+      access: null,
       impersonatedBy: null,
       platformConfig: db.platformConfig,
+      plans: publicPlans,
     });
   }
 
@@ -22,8 +32,10 @@ export async function GET() {
     return NextResponse.json({
       authenticated: false,
       user: null,
+      access: null,
       impersonatedBy: null,
       platformConfig: db.platformConfig,
+      plans: publicPlans,
     });
   }
 
@@ -34,7 +46,9 @@ export async function GET() {
   return NextResponse.json({
     authenticated: true,
     user: sanitizeUser(user),
+    access: evaluateUserAccess(user),
     impersonatedBy: impersonator ? impersonator.email : null,
     platformConfig: db.platformConfig,
+    plans: publicPlans,
   });
 }

@@ -33,12 +33,12 @@ export function RoleDuJourPanel({
 
   return (
     <aside className="relative overflow-hidden rounded-2xl border border-[#141c2b]/15 bg-white shadow-md">
-      {/* Signature Massattir gold ruler top */}
+      {/* Top AvocatPro gold ruler accent strip */}
       <div className="gold-ruler-bar h-3 w-full">
         <div className="gold-ruler-ticks h-full w-full" />
       </div>
 
-      {/* Circular Crimson Cachet Stamp (Massattir signature motif) */}
+      {/* Circular Crimson Cachet Stamp */}
       <div
         className="crimson-stamp pointer-events-none absolute top-5 end-4 flex h-16 w-16 flex-col items-center justify-center rounded-full text-center opacity-85"
         aria-hidden="true"

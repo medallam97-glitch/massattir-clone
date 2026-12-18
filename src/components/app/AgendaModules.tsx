@@ -267,7 +267,7 @@ export function AudiencesModule({ lang, db, onAction, onNavigate, showToast }: M
 }
 
 /* ============================================================================
- * 2. AGENDA DE RÉDACTION (Massattir Pleading Countdown Queue)
+ * 2. AGENDA DE RÉDACTION (Pleading Countdown Queue)
  * ========================================================================== */
 export function RedactionModule({ lang, db, onAction, onNavigate, showToast }: ModuleProps) {
   const [tab, setTab] = useState<"a_rediger" | "redige">("a_rediger");

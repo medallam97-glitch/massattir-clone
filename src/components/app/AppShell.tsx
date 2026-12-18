@@ -44,7 +44,13 @@ import {
   X,
 } from "lucide-react";
 import { FullCabinetData } from "@/lib/cabinet-db";
-import type { PlatformConfig, PublicSaasUser } from "@/lib/saas-db";
+import type {
+  AccessEvaluation,
+  PlatformConfig,
+  PublicSaasUser,
+  SaasPlan,
+  UserAsset,
+} from "@/lib/saas-types";
 import { Lang } from "@/lib/i18n";
 import { CommandPalette } from "./CommandPalette";
 import { DashboardView } from "./DashboardView";
@@ -76,7 +82,11 @@ import {
 } from "./LegalAiModules";
 import { NavKey, tr } from "./types";
 
-export function AppShell() {
+export function AppShell({
+  onSignedOut,
+}: {
+  onSignedOut?: () => void;
+}) {
   const router = useRouter();
   const [lang, setLang] = useState<Lang>("fr");
   const [darkMode, setDarkMode] = useState(false);
@@ -84,7 +94,10 @@ export function AppShell() {
   const [focusId, setFocusId] = useState<string | null>(null);
 
   const [db, setDb] = useState<FullCabinetData | null>(null);
+  const [userAssets, setUserAssets] = useState<UserAsset[]>([]);
   const [authUser, setAuthUser] = useState<PublicSaasUser | null>(null);
+  const [authAccess, setAuthAccess] = useState<AccessEvaluation | null>(null);
+  const [plans, setPlans] = useState<SaasPlan[]>([]);
   const [impersonatedBy, setImpersonatedBy] = useState<string | null>(null);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig | null>(null);
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
@@ -109,8 +122,8 @@ export function AppShell() {
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
     document.title =
       lang === "ar"
-        ? "مساطير — تدبير مكاتب المحاماة بالمغرب والربط مع محاكم.ما"
-        : "Massattir — Gestion de cabinet d'avocats au Maroc & Mahakim.ma";
+        ? "AvocatPro — الذكاء القانوني وتدبير مكاتب المحاماة بالمغرب"
+        : "AvocatPro — Moroccan Legal Intelligence & Management SaaS";
   }, [lang]);
 
   // Ctrl+K / Cmd+K Command Palette shortcut
@@ -125,38 +138,52 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Load full cabinet DB, SaaS auth session, & check Mahakim health
-  useEffect(() => {
-    async function load() {
-      try {
-        const [cabRes, healthRes, meRes] = await Promise.all([
-          fetch("/api/cabinet"),
-          fetch("/api/mahakim/health"),
-          fetch("/api/auth/me", { cache: "no-store" }),
-        ]);
-        if (cabRes.ok) {
-          setDb((await cabRes.json()) as FullCabinetData);
+  const loadSessionAndData = useCallback(async () => {
+    try {
+      const [cabRes, healthRes, meRes] = await Promise.all([
+        fetch("/api/cabinet", { cache: "no-store" }),
+        fetch("/api/mahakim/health"),
+        fetch("/api/auth/me", { cache: "no-store" }),
+      ]);
+      if (cabRes.ok) {
+        const cabJson = (await cabRes.json()) as FullCabinetData & {
+          userAssets?: UserAsset[];
+        };
+        setDb(cabJson);
+        if (Array.isArray(cabJson.userAssets)) {
+          setUserAssets(cabJson.userAssets);
         }
-        if (healthRes.ok) {
-          const h = (await healthRes.json()) as { reachable: boolean };
-          setMahakimLive(Boolean(h.reachable));
-        }
-        if (meRes.ok) {
-          const me = (await meRes.json()) as {
-            user: PublicSaasUser | null;
-            impersonatedBy: string | null;
-            platformConfig: PlatformConfig | null;
-          };
-          setAuthUser(me.user);
-          setImpersonatedBy(me.impersonatedBy);
-          setPlatformConfig(me.platformConfig);
-        }
-      } catch {
-        // ignore
       }
+      if (healthRes.ok) {
+        const h = (await healthRes.json()) as { reachable: boolean };
+        setMahakimLive(Boolean(h.reachable));
+      }
+      if (meRes.ok) {
+        const me = (await meRes.json()) as {
+          authenticated?: boolean;
+          user: PublicSaasUser | null;
+          access?: AccessEvaluation | null;
+          impersonatedBy: string | null;
+          platformConfig: PlatformConfig | null;
+          plans?: SaasPlan[];
+        };
+        setAuthUser(me.user);
+        setAuthAccess(me.access || null);
+        setPlans(me.plans || []);
+        setImpersonatedBy(me.impersonatedBy);
+        setPlatformConfig(me.platformConfig);
+        if (!me.authenticated) {
+          onSignedOut?.();
+        }
+      }
+    } catch {
+      // ignore
     }
-    void load();
-  }, []);
+  }, [onSignedOut]);
+
+  useEffect(() => {
+    void loadSessionAndData();
+  }, [loadSessionAndData]);
 
   const handleAction = useCallback(
     async (action: string, payload?: Record<string, unknown>): Promise<boolean> => {
@@ -188,11 +215,11 @@ export function AppShell() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f5f7fa]">
         <div className="flex flex-col items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#141c2b] text-2xl font-bold text-white shadow-md ring-2 ring-[#c9a24b]/50">
-            م
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0e1a2d] text-lg font-bold text-[#d4ae5c] shadow-md ring-2 ring-[#c9a24b]/50">
+            AP
           </div>
           <p className="text-xs font-semibold text-[#5b6577]">
-            Chargement du cabinet Massattir & connexion Mahakim.ma…
+            Chargement de votre espace AvocatPro & synchronisation Mahakim.ma…
           </p>
         </div>
       </div>
@@ -213,17 +240,67 @@ export function AppShell() {
           <p className="text-xs leading-relaxed text-white/75">
             {tr(
               lang,
-              "La plateforme Massattir est temporairement en maintenance. Veuillez réessayer dans quelques minutes.",
-              "منصة مساطير تخضع حالياً لصيانة مجدولة. يرجى المحاولة بعد قليل."
+              "La plateforme AvocatPro est temporairement en maintenance. Veuillez réessayer dans quelques minutes.",
+              "منصة AvocatPro تخضع حالياً لصيانة مجدولة. يرجى المحاولة بعد قليل."
             )}
           </p>
-          <Link
-            href="/admin"
-            className="inline-flex items-center gap-2 rounded-xl bg-[#c9a24b] px-4 py-2.5 text-xs font-bold text-[#0f172a]"
+          <button
+            type="button"
+            onClick={async () => {
+              await fetch("/api/auth/logout", { method: "POST" });
+              if (onSignedOut) onSignedOut();
+              else router.push("/connexion");
+            }}
+            className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-4 py-2 text-xs font-bold text-white"
           >
-            <Shield className="h-4 w-4" />
-            {tr(lang, "Accès Super Admin", "دخول المشرف العام")}
-          </Link>
+            <LogOut className="h-4 w-4" />
+            {tr(lang, "Déconnexion", "تسجيل الخروج")}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Expired Trial or Subscription Paywall (never blocks permanent partner otmaneb96@gmail.com or super_admin)
+  if (authAccess && !authAccess.allowed) {
+    return (
+      <div className="min-h-screen bg-[#f5f7fa] p-6 text-[#141c2b]">
+        <div className="mx-auto max-w-4xl space-y-6 rounded-2xl border border-[#141c2b]/12 bg-white p-8 shadow-xl">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
+            <div>
+              <h1 className="font-editorial text-2xl font-bold text-[#0e1a2d]">
+                {authAccess.reason === "trial_expired"
+                  ? "Votre essai gratuit de 15 jours est terminé"
+                  : "Votre abonnement AvocatPro a expiré"}
+              </h1>
+              <p className="mt-1 text-xs text-[#5b6577]">
+                Compte : <strong>{authUser?.email}</strong> — Vos dossiers et données restent préservés. Choisissez un plan pour réactiver votre accès.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                await fetch("/api/auth/logout", { method: "POST" });
+                if (onSignedOut) onSignedOut();
+                else router.push("/connexion");
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Déconnexion
+            </button>
+          </div>
+          <AbonnementModule
+            lang={lang}
+            db={db}
+            darkMode={false}
+            authUser={authUser}
+            authAccess={authAccess}
+            plans={plans}
+            onAction={handleAction}
+            onNavigate={navigate}
+            showToast={showToast}
+          />
         </div>
       </div>
     );
@@ -291,6 +368,12 @@ export function AppShell() {
   const moduleProps = {
     lang,
     db,
+    userAssets,
+    authUser,
+    authAccess,
+    plans,
+    onAssetsUpdated: (next: UserAsset[]) => setUserAssets(next),
+    onRefreshSession: loadSessionAndData,
     darkMode,
     onAction: handleAction,
     onNavigate: navigate,
@@ -358,14 +441,11 @@ export function AppShell() {
           className="flex items-center gap-2.5 text-start"
         >
           <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1e293b] ring-1 ring-[#c9a24b]/50">
-            <span className="text-lg font-bold leading-none text-white" style={{ marginTop: "-2px" }}>
-              م
-            </span>
-            <span className="absolute bottom-1.5 left-1.5 right-1.5 h-[2.5px] rounded-full bg-[#d4ae5c]" />
+            <Scale className="h-4 w-4 text-[#d4ae5c]" />
           </div>
           <div className="min-w-0">
             <div className="truncate text-sm font-bold text-white">
-              مساطير <span className="text-[#d4ae5c]">Massattir</span>
+              Avocat<span className="text-[#d4ae5c]">Pro</span>
             </div>
             <div className="truncate text-[10px] text-white/60">
               {db.settings.cabinetName}
@@ -472,17 +552,15 @@ export function AppShell() {
 
       {/* Bottom Profile & Language Footer */}
       <div className="border-t border-white/10 p-3 text-xs">
-        <Link
-          href="/admin"
-          className={`mb-2 flex w-full items-center justify-center gap-2 rounded-lg py-2 font-bold transition ${
-            authUser?.role === "super_admin"
-              ? "bg-[#c9a24b] text-[#0f172a] hover:bg-[#d4ae5c]"
-              : "border border-[#c9a24b]/35 bg-[#c9a24b]/10 text-[#d4ae5c] hover:bg-[#c9a24b]/20"
-          }`}
-        >
-          <Shield className="h-3.5 w-3.5" />
-          {tr(lang, "Console Super Admin", "لوحة المشرف العام")}
-        </Link>
+        {authUser?.role === "super_admin" && (
+          <Link
+            href="/supadmin"
+            className="mb-2 flex w-full items-center justify-center gap-2 rounded-lg bg-[#c9a24b] py-2 font-bold text-[#0f172a] transition hover:bg-[#d4ae5c]"
+          >
+            <Shield className="h-3.5 w-3.5" />
+            {tr(lang, "Console Super Admin", "لوحة المشرف العام")}
+          </Link>
+        )}
         <button
           type="button"
           onClick={() => setLang((l) => (l === "fr" ? "ar" : "fr"))}
@@ -500,7 +578,8 @@ export function AppShell() {
             type="button"
             onClick={async () => {
               await fetch("/api/auth/logout", { method: "POST" });
-              router.push("/connexion");
+              if (onSignedOut) onSignedOut();
+              else router.push("/connexion");
             }}
             title={tr(lang, "Déconnexion", "تسجيل الخروج")}
             className="rounded-lg p-1.5 text-white/60 hover:bg-white/10 hover:text-white"
@@ -532,7 +611,7 @@ export function AppShell() {
 
       {/* Main Content Shell */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Persistent Massattir Top Header */}
+        {/* Persistent AvocatPro Top Header */}
         <header className="sticky top-0 z-30 border-b border-[#141c2b]/10 bg-white/95 backdrop-blur-md">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
             <div className="flex flex-1 items-center gap-3">
@@ -693,7 +772,7 @@ export function AppShell() {
             </div>
           </div>
 
-          {/* Sub-header Online Team Status Bar (Exact Massattir detail) */}
+          {/* Sub-header Online Team Status Bar */}
           <div className="flex items-center justify-between border-t border-[#141c2b]/6 bg-[#f8f9fb] px-4 py-1.5 text-[11px] text-[#5b6577] sm:px-6">
             <div className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-[#1f5e4e]" />
@@ -731,16 +810,49 @@ export function AppShell() {
               <button
                 type="button"
                 onClick={async () => {
-                  const res = await fetch("/api/admin", {
+                  const res = await fetch("/api/auth/stop-impersonation", {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ action: "stopImpersonating" }),
                   });
-                  if (res.ok) router.push("/admin");
+                  if (res.ok) router.push("/supadmin");
                 }}
                 className="rounded-lg bg-[#c9a24b] px-3 py-1 font-bold text-[#0f172a] hover:bg-[#d4ae5c]"
               >
                 {tr(lang, "Retour Super Admin", "العودة للمشرف العام")}
+              </button>
+            </div>
+          )}
+
+          {/* Partner Permanent / Trial Countdown Status Banner */}
+          {authAccess?.isPartner && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#1f5e4e]/30 bg-[#1f5e4e]/10 px-4 py-2 text-xs font-semibold text-[#1f5e4e]">
+              <span>
+                Compte Partenaire Permanent ({authUser?.email}) — Accès complet, IA illimitée, sans expiration ni abonnement requis.
+              </span>
+              <span className="rounded-full bg-[#1f5e4e] px-2.5 py-0.5 text-[10px] font-bold text-white">
+                PARTENAIRE ILLIMITÉ
+              </span>
+            </div>
+          )}
+
+          {authAccess?.effectiveStatus === "trial" && (
+            <div
+              className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2 text-xs font-semibold ${
+                authAccess.trialExpiringSoon
+                  ? "border-red-300 bg-red-50 text-red-800"
+                  : "border-[#c9a24b]/40 bg-[#c9a24b]/12 text-[#8a6a1f]"
+              }`}
+            >
+              <span>
+                Essai gratuit AvocatPro :{" "}
+                <strong>{authAccess.trialDaysRemaining} jour(s) restant(s)</strong>{" "}
+                (jusqu&apos;au {authUser?.trialEndsAt}).
+              </span>
+              <button
+                type="button"
+                onClick={() => navigate("abonnement")}
+                className="rounded-lg bg-[#0e1a2d] px-3 py-1 text-[11px] font-bold text-white"
+              >
+                Voir les plans
               </button>
             </div>
           )}
@@ -779,7 +891,7 @@ export function AppShell() {
         onNavigate={(nav) => navigate(nav)}
       />
 
-      {/* Floating Team Chat Widget (Observed on Massattir!) */}
+      {/* Floating Team Chat Widget */}
       <div className="fixed bottom-5 end-5 z-40">
         {chatOpen ? (
           <div className="flex h-96 w-80 flex-col overflow-hidden rounded-2xl border border-[#141c2b]/15 bg-white shadow-2xl">

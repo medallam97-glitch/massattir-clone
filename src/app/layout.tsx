@@ -1,10 +1,43 @@
 import type { Metadata } from "next";
+import { Amiri, Cormorant_Garamond, Inter } from "next/font/google";
 import "./globals.css";
 
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const cormorant = Cormorant_Garamond({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-serif",
+  display: "swap",
+});
+
+const amiri = Amiri({
+  subsets: ["arabic"],
+  weight: ["400", "700"],
+  variable: "--font-arabic",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "مساطير | Massattir — Suivi Mahakim.ma & Gestion de Cabinet",
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_APP_URL || "https://avocat.2lamarketing.com"
+  ),
+  title:
+    "AvocatPro — Moroccan Legal Intelligence & Cabinet Management SaaS",
   description:
-    "Plateforme LegalTech marocaine connectée à Mahakim.ma pour le suivi automatisé des dossiers judiciaires, audiences et délais légaux.",
+    "AvocatPro : plateforme SaaS d'intelligence juridique marocaine, suivi en direct Mahakim.ma, Bibliothèque juridique synchronisée et gestion de cabinet d'avocat au Maroc.",
+  openGraph: {
+    title: "AvocatPro — Moroccan Legal Intelligence & Management SaaS",
+    description:
+      "Intelligence juridique marocaine, synchronisation Mahakim.ma et gestion de cabinet pour avocats et professionnels du droit au Maroc.",
+    url: "https://avocat.2lamarketing.com",
+    siteName: "AvocatPro",
+    type: "website",
+  },
 };
 
 export default function RootLayout({
@@ -13,22 +46,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="ar" dir="rtl">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link
-          rel="preconnect"
-          href="https://fonts.gstatic.com"
-          crossOrigin="anonymous"
-        />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
-          rel="stylesheet"
-        />
-      </head>
-      <body className="min-h-screen ruled-paper text-[#141c2b] antialiased">
-        {children}
-      </body>
+    <html
+      lang="fr"
+      dir="ltr"
+      className={`${inter.variable} ${cormorant.variable} ${amiri.variable}`}
+      suppressHydrationWarning
+    >
+      <body className="min-h-screen antialiased">{children}</body>
     </html>
   );
 }

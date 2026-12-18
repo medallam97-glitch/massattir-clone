@@ -64,7 +64,7 @@ export function MahakimLiveModule({
             showToast(
               tr(
                 lang,
-                `Dossier ${dossier.fullNumber} importé dans votre cabinet Massattir !`,
+                `Dossier ${dossier.fullNumber} importé dans votre cabinet AvocatPro !`,
                 `تم استيراد الملف ${dossier.fullNumber} إلى مكتبك بنجاح!`
               )
             );

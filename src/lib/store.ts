@@ -8,7 +8,7 @@ interface CabinetStore {
 }
 
 const DATA_DIR = process.env.VERCEL
-  ? path.join("/tmp", "massattir-data")
+  ? path.join("/tmp", "avocatpro-data")
   : path.join(process.cwd(), "data");
 const STORE_PATH = path.join(DATA_DIR, "cabinet-store.json");
 

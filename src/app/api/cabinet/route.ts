@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  requireActiveAccessUserAsync,
+  requireAuthenticatedUserAsync,
+} from "@/lib/api-auth";
+import {
   CabinetAppointment,
   CabinetClient,
   CabinetConsultation,
@@ -11,29 +15,42 @@ import {
   DossierStage,
   JudicialProfessional,
   generatePortalToken,
-  readFullCabinetDb,
-  writeFullCabinetDb,
+  readCabinetForUserAsync,
+  writeCabinetForUserAsync,
 } from "@/lib/cabinet-db";
 import { MahakimDossier, lookupMahakimDossier } from "@/lib/mahakim-adapter";
 import {
   formatMadAmountInWordsAr,
   formatMadAmountInWordsFr,
 } from "@/lib/moroccan-money";
+import { listUserAssetsAsync, saveUserAsync } from "@/lib/saas-db";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const db = await readFullCabinetDb();
-  return NextResponse.json(db);
+  const auth = await requireAuthenticatedUserAsync();
+  if (!auth.ok) return auth.response;
+
+  const [db, assets] = await Promise.all([
+    readCabinetForUserAsync(auth.user),
+    listUserAssetsAsync(auth.user.id),
+  ]);
+  return NextResponse.json({
+    ...db,
+    userAssets: assets,
+  });
 }
 
 export async function POST(request: NextRequest) {
   try {
+    const auth = await requireActiveAccessUserAsync();
+    if (!auth.ok) return auth.response;
+
     const body = (await request.json()) as {
       action: string;
       payload?: Record<string, unknown>;
     };
-    const db = await readFullCabinetDb();
+    const db = await readCabinetForUserAsync(auth.user);
     const p = (body.payload || {}) as Record<string, unknown>;
     const now = new Date().toISOString();
 
@@ -157,7 +174,9 @@ export async function POST(request: NextRequest) {
           registrationDate: now.slice(0, 10),
           statusAr: "ملف جديد قيد التحضير",
           statusFr: "Nouveau dossier en préparation",
-          nextHearingDate: p.nextHearingDate ? String(p.nextHearingDate) : undefined,
+          nextHearingDate: p.nextHearingDate
+            ? String(p.nextHearingDate)
+            : undefined,
           hearings: [],
           parties: [
             {
@@ -194,8 +213,11 @@ export async function POST(request: NextRequest) {
           opposingParty: String(p.opposingParty || "—"),
           stage: (p.stage as DossierStage) || "en_preparation",
           degree: (p.degree as DossierDegree) || "1ere_instance",
-          ownership: p.ownership === "correspondance" ? "correspondance" : "personnel",
-          responsibleLawyer: String(p.responsibleLawyer || db.settings.lawyerName),
+          ownership:
+            p.ownership === "correspondance" ? "correspondance" : "personnel",
+          responsibleLawyer: String(
+            p.responsibleLawyer || db.settings.lawyerName
+          ),
           agreedFees: Number(p.agreedFees || 0),
           hasFeeAgreement: Boolean(p.hasFeeAgreement),
           portalToken: generatePortalToken(),
@@ -313,7 +335,7 @@ export async function POST(request: NextRequest) {
           }
         }
         if (!targetId) db.lastGlobalSyncAt = now;
-        writeFullCabinetDb(db);
+        await writeCabinetForUserAsync(auth.user.id, db);
         return NextResponse.json({ db, updatedCount });
       }
 
@@ -352,7 +374,8 @@ export async function POST(request: NextRequest) {
             id: `j-${Date.now()}`,
             date: now,
             channel:
-              (p.channel as CabinetDossier["journal"][number]["channel"]) || "note",
+              (p.channel as CabinetDossier["journal"][number]["channel"]) ||
+              "note",
             text: String(p.text).trim(),
             author: db.settings.lawyerName,
           });
@@ -372,7 +395,9 @@ export async function POST(request: NextRequest) {
             chamberFr: String(p.chamber || d.chamberFr),
             decisionAr: String(p.decision || "جلسة مبرمجة"),
             decisionFr: String(p.decision || "Audience programmée"),
-            nextHearingDate: p.nextHearingDate ? String(p.nextHearingDate) : undefined,
+            nextHearingDate: p.nextHearingDate
+              ? String(p.nextHearingDate)
+              : undefined,
           });
           d.nextHearingDate = p.nextHearingDate ? String(p.nextHearingDate) : date;
           d.stage = "en_audience";
@@ -386,8 +411,7 @@ export async function POST(request: NextRequest) {
           clientName: String(p.clientName || "").trim(),
           subject: String(p.subject || "").trim(),
           date: String(p.date || now.slice(0, 10)),
-          status:
-            (p.status as CabinetConsultation["status"]) || "en_attente",
+          status: (p.status as CabinetConsultation["status"]) || "en_attente",
           fee: Number(p.fee || 0),
           notes: String(p.notes || ""),
         };
@@ -443,7 +467,8 @@ export async function POST(request: NextRequest) {
         const amountTva = Number(((amountHt * tvaRate) / 100).toFixed(2));
         const amountTtc = Number((amountHt + amountTva).toFixed(2));
         const seq = String(db.invoices.length + 1).padStart(3, "0");
-        const prefix = p.kind === "frais" ? "NF-2026-" : db.settings.invoicePrefix;
+        const prefix =
+          p.kind === "frais" ? "NF-2026-" : db.settings.invoicePrefix;
 
         const inv: CabinetInvoice = {
           id: `inv-${Date.now()}`,
@@ -504,7 +529,8 @@ export async function POST(request: NextRequest) {
           id: `pro-${Date.now()}`,
           fullName: String(p.fullName || "").trim(),
           role:
-            (p.role as JudicialProfessional["role"]) || "commissaire_judiciaire",
+            (p.role as JudicialProfessional["role"]) ||
+            "commissaire_judiciaire",
           city: String(p.city || db.settings.city),
           phone: String(p.phone || ""),
           email: String(p.email || ""),
@@ -522,7 +548,12 @@ export async function POST(request: NextRequest) {
             id: `tm-${Date.now()}`,
             fullName,
             email,
-            role: (p.role as "avocat" | "collaborateur" | "stagiaire" | "secretaire") || "collaborateur",
+            role:
+              (p.role as
+                | "avocat"
+                | "collaborateur"
+                | "stagiaire"
+                | "secretaire") || "collaborateur",
             online: false,
             canBilling: p.role === "avocat",
             joinedAt: now.slice(0, 10),
@@ -544,7 +575,7 @@ export async function POST(request: NextRequest) {
           db.teamMessages.push({
             id: `msg-${Date.now()}`,
             senderName: db.settings.lawyerName,
-            senderInitials: initials || "OB",
+            senderInitials: initials || "AV",
             text,
             createdAt: now,
           });
@@ -558,18 +589,35 @@ export async function POST(request: NextRequest) {
       }
 
       case "updateSettings": {
+        const incoming = (p.settings || {}) as Partial<typeof db.settings>;
+        // Never allow client-side escalation of barCardVerified or planTier via cabinet settings
         db.settings = {
           ...db.settings,
-          ...(p.settings as Partial<typeof db.settings>),
+          ...incoming,
+          barCardVerified: db.settings.barCardVerified,
+          planTier: db.settings.planTier,
         };
+        await saveUserAsync({
+          ...auth.user,
+          fullName: db.settings.lawyerName || auth.user.fullName,
+          cabinetName: db.settings.cabinetName || auth.user.cabinetName,
+          barreau: db.settings.barreau || auth.user.barreau,
+          city: db.settings.city || auth.user.city,
+          phone: db.settings.lawyerPhone ?? auth.user.phone,
+          address: db.settings.address ?? auth.user.address,
+          ice: db.settings.ice ?? auth.user.ice,
+        });
         break;
       }
 
       default:
-        return NextResponse.json({ error: `Unknown action: ${body.action}` }, { status: 400 });
+        return NextResponse.json(
+          { error: `Action inconnue : ${body.action}` },
+          { status: 400 }
+        );
     }
 
-    writeFullCabinetDb(db);
+    await writeCabinetForUserAsync(auth.user.id, db);
     return NextResponse.json({ db });
   } catch (err) {
     return NextResponse.json(

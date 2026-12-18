@@ -1,5 +1,5 @@
-import { SuperAdminConsole } from "@/components/admin/SuperAdminConsole";
+import { redirect } from "next/navigation";
 
-export default function AdminPage() {
-  return <SuperAdminConsole />;
+export default function LegacyAdminRedirectPage() {
+  redirect("/supadmin");
 }

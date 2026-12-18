@@ -1,5 +1,6 @@
 import { Lang } from "@/lib/i18n";
 import { FullCabinetData } from "@/lib/cabinet-db";
+import type { AccessEvaluation, PublicSaasUser, SaasPlan, UserAsset } from "@/lib/saas-types";
 
 export type NavKey =
   | "dashboard"
@@ -27,6 +28,12 @@ export type NavKey =
 export interface ModuleProps {
   lang: Lang;
   db: FullCabinetData;
+  userAssets?: UserAsset[];
+  authUser?: PublicSaasUser | null;
+  authAccess?: AccessEvaluation | null;
+  plans?: SaasPlan[];
+  onAssetsUpdated?: (assets: UserAsset[]) => void;
+  onRefreshSession?: () => Promise<void>;
   darkMode: boolean;
   onAction: (action: string, payload?: Record<string, unknown>) => Promise<boolean>;
   onNavigate: (nav: NavKey, focusId?: string) => void;

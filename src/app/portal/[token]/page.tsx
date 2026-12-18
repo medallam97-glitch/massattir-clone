@@ -1,7 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { Building2, CalendarClock, CheckCircle2, Gavel, Receipt, Scale } from "lucide-react";
-import { readFullCabinetDb } from "@/lib/cabinet-db";
+import { findCabinetByPortalTokenAsync } from "@/lib/cabinet-db";
 import { formatMAD } from "@/lib/moroccan-money";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +12,29 @@ export default async function ClientPortalPage({
   params: Promise<{ token: string }>;
 }) {
   const { token } = await params;
-  const db = await readFullCabinetDb();
+  const db = await findCabinetByPortalTokenAsync(token);
+
+  if (!db) {
+    return (
+      <div className="min-h-screen ruled-paper flex items-center justify-center p-6">
+        <div className="legal-card max-w-md w-full p-8 text-center">
+          <Scale className="mx-auto h-10 w-10 text-[#b48a3a]" />
+          <h1 className="font-editorial mt-3 text-2xl font-bold text-[#0e1a2d]">
+            AvocatPro — Portail Client
+          </h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Ce lien de suivi client est invalide ou a expiré. Veuillez contacter votre cabinet d&apos;avocats.
+          </p>
+          <Link
+            href="/"
+            className="mt-5 inline-flex items-center justify-center rounded-xl bg-[#0e1a2d] px-4 py-2 text-xs font-semibold text-white"
+          >
+            Accéder à AvocatPro →
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   const client = db.clients.find((c) => c.portalToken === token);
   const directDossier = db.dossiers.find((d) => d.portalToken === token);

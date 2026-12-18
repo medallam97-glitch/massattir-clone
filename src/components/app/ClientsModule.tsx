@@ -74,7 +74,7 @@ export function ClientsModule({
 
   function buildWhatsAppUrl(client: CabinetClient) {
     const num = client.whatsapp || client.phone.replace(/\D/g, "");
-    const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://avocat.2lamarketing.com";
     const portalUrl = `${origin}/portal/${client.portalToken}`;
     const msg =
       lang === "ar"

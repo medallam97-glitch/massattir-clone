@@ -19,7 +19,7 @@ import {
   SyncSourceMode,
   TrackedDossier,
 } from "@/lib/mahakim-adapter";
-import { MassattirLogo } from "./MassattirLogo";
+import { AvocatProLogo } from "./AvocatProLogo";
 import { MahakimLookupCard } from "./MahakimLookupCard";
 import { DossierDetailView } from "./DossierDetailView";
 import { RoleDuJourPanel } from "./RoleDuJourPanel";
@@ -48,14 +48,14 @@ export function WorkspaceApp() {
 
   const t = DICTIONARIES[lang];
 
-  // Sync HTML dir and lang dynamically like massattir.com
+  // Sync HTML dir and lang dynamically
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
     document.title =
       lang === "ar"
         ? "مساطير — تدبير مكاتب المحاماة والربط مع محاكم.ما"
-        : "Massattir — Gestion de cabinet d'avocats & Synchro Mahakim.ma";
+        : "AvocatPro — Gestion de cabinet d'avocats & Synchro Mahakim.ma";
   }, [lang]);
 
   // Initial load: fetch tracked cabinet dossiers + probe Mahakim.ma health
@@ -233,11 +233,11 @@ export function WorkspaceApp() {
 
   return (
     <div className="min-h-screen pb-14">
-      {/* Sticky Massattir Navigation Header */}
+      {/* Sticky AvocatPro Navigation Header */}
       <header className="sticky top-0 z-30 border-b border-[#141c2b]/10 bg-white/92 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-4">
-            <MassattirLogo lang={lang} />
+            <AvocatProLogo lang={lang} />
             <span className="hidden rounded-full border border-[#c9a24b]/40 bg-[#c9a24b]/12 px-3 py-1 text-xs font-semibold text-[#8a6a1f] sm:inline-flex">
               {t.phaseBadge}
             </span>
@@ -282,7 +282,7 @@ export function WorkspaceApp() {
               <span>{syncingAll ? t.syncing : t.syncAll}</span>
             </button>
 
-            {/* Bilingual FR <-> AR Toggle (matching massattir.com) */}
+            {/* Bilingual FR <-> AR Toggle */}
             <button
               type="button"
               onClick={() => setLang((prev) => (prev === "ar" ? "fr" : "ar"))}
@@ -356,7 +356,7 @@ export function WorkspaceApp() {
           )}
         </div>
 
-        {/* 12-Col Grid: Main Mahakim Area (8 cols) + Massattir Rôle du Jour Sidebar (4 cols) */}
+        {/* 12-Col Grid: Main Mahakim Area (8 cols) + Rôle du Jour Sidebar (4 cols) */}
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
           <div className="space-y-6 lg:col-span-8">
             {activeView === "lookup" ? (
@@ -466,7 +466,7 @@ export function WorkspaceApp() {
             )}
           </div>
 
-          {/* Right / Left Sticky Massattir Rôle du Jour Panel */}
+          {/* Right / Left Sticky Rôle du Jour Panel */}
           <div className="lg:col-span-4 lg:sticky lg:top-20">
             <RoleDuJourPanel
               lang={lang}

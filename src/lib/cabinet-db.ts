@@ -10,6 +10,8 @@ import {
   formatMadAmountInWordsAr,
   formatMadAmountInWordsFr,
 } from "./moroccan-money";
+import { SaasUser, isPartnerUser } from "./saas-db";
+import { callAvocatProRpc, isSupabaseRpcConfigured } from "./supabase-rpc";
 
 export type DossierStage =
   | "en_preparation"
@@ -81,13 +83,20 @@ export interface DossierAccountingEntry {
 export interface DossierJournalEntry {
   id: string;
   date: string;
-  channel: "appel" | "email" | "reunion" | "courrier" | "whatsapp" | "automatique" | "note";
+  channel:
+    | "appel"
+    | "email"
+    | "reunion"
+    | "courrier"
+    | "whatsapp"
+    | "automatique"
+    | "note";
   text: string;
   author: string;
 }
 
 export interface CabinetDossier extends TrackedDossier {
-  internalRef: string; // e.g. #101
+  internalRef: string;
   title: string;
   clientId?: string;
   opposingParty: string;
@@ -130,8 +139,8 @@ export interface CabinetAppointment {
   id: string;
   title: string;
   clientName: string;
-  date: string; // YYYY-MM-DD
-  time: string; // HH:mm
+  date: string;
+  time: string;
   location: string;
   notes: string;
 }
@@ -221,6 +230,7 @@ export interface CabinetNotification {
 }
 
 export interface FullCabinetData {
+  ownerUserId?: string;
   settings: CabinetSettings;
   clients: CabinetClient[];
   dossiers: CabinetDossier[];
@@ -237,11 +247,10 @@ export interface FullCabinetData {
   lastGlobalSyncAt: string;
 }
 
-// Vercel's filesystem is read-only except /tmp (ephemeral per instance)
 const DATA_DIR = process.env.VERCEL
-  ? path.join("/tmp", "massattir-data")
+  ? path.join("/tmp", "avocatpro-data")
   : path.join(process.cwd(), "data");
-const FULL_DB_PATH = path.join(DATA_DIR, "cabinet-full.json");
+const CABINETS_DIR = path.join(DATA_DIR, "cabinets");
 
 function offsetDate(days: number): string {
   const d = new Date();
@@ -253,256 +262,34 @@ function makeToken(): string {
   return crypto.randomBytes(8).toString("hex");
 }
 
-async function buildInitialCabinetData(): Promise<FullCabinetData> {
+function buildInitials(name: string): string {
+  const parts = name
+    .replace(/^Me\s+/i, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "AV";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+export function buildEmptyUserCabinetData(user: SaasUser): FullCabinetData {
   const now = new Date().toISOString();
-
-  const client1: CabinetClient = {
-    id: "cli-1",
-    fullName: "حراز ادريس (M. Driss Harraz)",
-    type: "personne_physique",
-    cinOrRc: "D482910",
-    phone: "+212 6 61 24 88 19",
-    whatsapp: "212661248819",
-    email: "d.harraz@exemple.ma",
-    address: "Avenue Mohammed V, Meknès",
-    nationality: "Marocaine",
-    profession: "Commerçant",
-    hasFeeAgreement: false,
-    portalToken: "demo-client-meknes",
-    createdAt: offsetDate(-30),
-  };
-
-  const client2: CabinetClient = {
-    id: "cli-2",
-    fullName: "Sté Atlas Négoce & Services SARL",
-    type: "personne_morale",
-    cinOrRc: "RC 418920 — Casablanca",
-    phone: "+212 5 22 94 11 08",
-    whatsapp: "212661904412",
-    email: "direction@atlasnegoce.ma",
-    address: "Bd d'Anfa, Résidence Al Amal, Casablanca",
-    nationality: "Marocaine",
-    profession: "Import / Distribution",
-    hasFeeAgreement: true,
-    portalToken: "demo-client-atlas",
-    createdAt: offsetDate(-18),
-  };
-
-  // Fetch REAL live dossier from mahakim.ma (2024/1201/1 @ TPI Meknès) for seed #1!
-  let realDossier1: CabinetDossier | null = null;
-  try {
-    const live = await lookupMahakimDossier({
-      year: "2024",
-      caseCode: "1201",
-      caseNumber: "1",
-      courtId: "161",
-      appealCourtId: "160",
-      courtNameAr: "المحكمة الابتدائية بمكناس",
-      courtNameFr: "TPI de Meknès",
-      courtLevel: "first_instance",
-    });
-    if (live.found && live.dossier) {
-      realDossier1 = {
-        ...live.dossier,
-        internalRef: "#101",
-        title: live.dossier.subjectAr || "اداء تعويض — مدني متنوع",
-        clientId: client1.id,
-        clientName: client1.fullName,
-        opposingParty: live.dossier.parties[1]?.fullNameAr || "بلبشير عبد الاله",
-        stage: "juge",
-        degree: "1ere_instance",
-        ownership: "personnel",
-        responsibleLawyer: "Me Otmane Bourzah",
-        agreedFees: 12000,
-        hasFeeAgreement: false,
-        portalToken: "dossier-101-live",
-        redactionStatus: "a_rediger",
-        redactionNote: "Préparer les conclusions récapitulatives et vérifier le délai d'appel (Art. 134 CPC)",
-        importedAt: now,
-        lastSyncedAt: now,
-        hasUnreadUpdate: false,
-        notes: [
-          {
-            id: "n-1",
-            text: "Dossier synchronisé en direct depuis le portail mahakim.ma (ID interne vérifié).",
-            createdAt: now,
-            author: "Me Otmane Bourzah",
-          },
-        ],
-        accounting: [
-          {
-            id: "acc-1",
-            date: offsetDate(-20),
-            kind: "frais",
-            label: "Taxe judiciaire & timbres d'enregistrement",
-            amount: 850,
-            billed: true,
-          },
-          {
-            id: "acc-2",
-            date: offsetDate(-15),
-            kind: "honoraires",
-            label: "Provision initiale d'honoraires (1ère instance)",
-            amount: 6000,
-            billed: true,
-          },
-        ],
-        journal: [
-          {
-            id: "j-1",
-            date: now,
-            channel: "automatique",
-            text: "Synchronisation live réussie avec mahakim.ma — audiences, parties et avocats récupérés.",
-            author: "Système Mahakim",
-          },
-        ],
-      };
-    }
-  } catch {
-    // fallback below if offline
-  }
-
-  const dossiers: CabinetDossier[] = [];
-  if (realDossier1) {
-    dossiers.push(realDossier1);
-  }
-
-  // Add second active dossier (with upcoming hearing for Rôle du Jour & Agenda de Rédaction!)
-  dossiers.push({
-    id: "mahakim-163-2025-1401-159",
-    fullNumber: "2025/1401/159",
-    year: "2025",
-    caseCode: "1401",
-    caseNumber: "159",
-    courtId: "163",
-    appealCourtId: "160",
-    courtNameAr: "المحكمة الابتدائية بالحاجب",
-    courtNameFr: "TPI d'El Hajeb",
-    courtLevel: "first_instance",
-    natureAr: "عقاري (إنهاء حالة الشياع)",
-    natureFr: "Immobilier (Sortie d'indivision)",
-    subjectAr: "إنهاء حالة الشياع والقسمة القضائية",
-    chamberAr: "الغرفة العقارية 1",
-    chamberFr: "1ère Chambre Immobilière",
-    judgeAr: "ذ. رشيد الإدريسي",
-    judgeFr: "M. Rachid El Idrissi",
-    registrationDate: offsetDate(-52),
-    statusAr: "في طور الجلسات — تأخير لإعداد مذكرة التعقيب",
-    statusFr: "En audience — Renvoi pour mémoire en réplique",
-    nextHearingDate: offsetDate(3),
-    hearings: [
-      {
-        id: "h-159-1",
-        date: offsetDate(-14),
-        time: "09:30",
-        chamberAr: "الغرفة العقارية 1",
-        chamberFr: "1ère Chambre Immobilière",
-        decisionAr: "إدلاء بالخبرة العقارية وتأخير الملف للتعقيب وتقديم المستنتجات",
-        decisionFr: "Dépôt du rapport d'expertise foncière — renvoi pour réplique et conclusions",
-        nextHearingDate: offsetDate(3),
-      },
-      {
-        id: "h-159-2",
-        date: offsetDate(-38),
-        time: "09:00",
-        chamberAr: "الغرفة العقارية 1",
-        chamberFr: "1ère Chambre Immobilière",
-        decisionAr: "حكم تمهيدي بإجراء خبرة عقارية لتحديد قابلية العقار للقسمة العينية",
-        decisionFr: "Jugement avant-dire-droit ordonnant une expertise de divisibilité",
-        nextHearingDate: offsetDate(-14),
-      },
-    ],
-    parties: [
-      {
-        roleAr: "مدعي",
-        roleFr: "Demandeur",
-        fullNameAr: client2.fullName,
-        fullNameFr: client2.fullName,
-        lawyerAr: "الأستاذ عثمان بورزاح (هيئة مكناس)",
-        lawyerFr: "Me Otmane Bourzah (Barreau de Meknès)",
-      },
-      {
-        roleAr: "مدعى عليه",
-        roleFr: "Défendeur",
-        fullNameAr: "شركة النور العقارية ومن معها",
-        fullNameFr: "Sté Ennour Immobilier et consorts",
-        lawyerAr: "الأستاذ حسن بوعزة",
-        lawyerFr: "Me Hassan Bouazza",
-      },
-    ],
-    notifications: [],
-    sourceMode: "live_mahakim",
-    sourceDiagnostics: {
-      attemptedUrl: "https://www.mahakim.ma/middleware/api/SuiviDossiers/CarteDossier",
-      liveReachable: true,
-      latencyMs: 210,
-      note: "Dossier actif du cabinet rattaché à TPI El Hajeb (idJuridiction=163).",
-      fetchedAt: now,
-    },
-    syncHash: "seed-159-elhajeb",
-    internalRef: "#102",
-    title: "إنهاء حالة الشياع — عقار الحاجب",
-    clientId: client2.id,
-    clientName: client2.fullName,
-    opposingParty: "شركة النور العقارية ومن معها",
-    stage: "en_audience",
-    degree: "1ere_instance",
-    ownership: "personnel",
-    responsibleLawyer: "Me Otmane Bourzah",
-    agreedFees: 18000,
-    hasFeeAgreement: true,
-    portalToken: "dossier-102-elhajeb",
-    redactionStatus: "a_rediger",
-    redactionNote: "Rédiger le mémoire après expertise foncière avant l'audience",
-    importedAt: now,
-    lastSyncedAt: now,
-    hasUnreadUpdate: true,
-    lastDiffSummaryAr: "تم تحديد جلسة قادمة بعد إيداع تقرير الخبرة العقارية",
-    lastDiffSummaryFr: "Prochaine audience fixée suite au dépôt du rapport d'expertise",
-    notes: [],
-    accounting: [
-      {
-        id: "acc-3",
-        date: offsetDate(-10),
-        kind: "frais",
-        label: "Consignation frais d'expertise foncière",
-        amount: 3500,
-        billed: false,
-      },
-    ],
-    journal: [
-      {
-        id: "j-2",
-        date: offsetDate(-2),
-        channel: "whatsapp",
-        text: "Rappel d'audience envoyé au client via WhatsApp.",
-        author: "Me Otmane Bourzah",
-      },
-    ],
-  });
-
-  const invHt = 10000;
-  const invTva = invHt * 0.1; // 10% TVA avocats au Maroc (ou 20% configurable)
-  const invTtc = invHt + invTva;
-
-  const inv2Ht = 6000;
-  const inv2Tva = inv2Ht * 0.1;
-  const inv2Ttc = inv2Ht + inv2Tva;
-
   return {
+    ownerUserId: user.id,
     settings: {
-      lawyerName: "Me Otmane Bourzah",
-      lawyerEmail: "contact@cabinet-exemple.ma",
-      lawyerPhone: "+212 6 61 00 00 00",
-      cabinetName: "Cabinet Me Otmane Bourzah",
-      barreau: "Barreau de Meknès",
-      city: "Meknès",
-      address: "Avenue Hassan II, Immeuble Al Fath, Meknès",
-      ice: "002849103000047",
+      lawyerName: user.fullName,
+      lawyerEmail: user.email,
+      lawyerPhone: user.phone || "",
+      cabinetName: user.cabinetName || `Cabinet ${user.fullName}`,
+      barreau: user.barreau || "Barreau du Maroc",
+      city: user.city || "Casablanca",
+      address: user.address || "",
+      ice: user.ice || "",
       tvaRate: 10,
-      invoicePrefix: "NH-2026-",
-      barCardVerified: true,
-      planTier: "complet",
+      invoicePrefix: "AVP-2026-",
+      barCardVerified: Boolean(user.barCardVerified),
+      planTier: user.planTier || "essentiel",
       deadlines: {
         cassationCivile: 30,
         cassationPenale: 10,
@@ -520,209 +307,45 @@ async function buildInitialCabinetData(): Promise<FullCabinetData> {
         actualites: true,
       },
     },
-    clients: [client1, client2],
-    dossiers,
-    consultations: [
-      {
-        id: "cons-1",
-        clientName: "M. Karim Tazi",
-        subject: "Analyse d'un bail commercial (Loi 49-16) & indemnité d'éviction",
-        date: offsetDate(1),
-        status: "en_etude",
-        fee: 1500,
-        notes: "Contrat de bail reçu — avis écrit à livrer sous 48h.",
-      },
-    ],
-    tasks: [
-      {
-        id: "tsk-1",
-        title: "Déposer mémoire après expertise — TPI El Hajeb (#102)",
-        dossierRef: "#102",
-        dossierId: "mahakim-163-2025-1401-159",
-        dueDate: offsetDate(2),
-        status: "en_cours",
-        isLegalDeadline: true,
-        assignee: "Me Otmane Bourzah",
-      },
-      {
-        id: "tsk-2",
-        title: "Faire signer la convention d'honoraires (Art. 54 Loi 66.23) — #101",
-        dossierRef: "#101",
-        dossierId: realDossier1?.id,
-        dueDate: offsetDate(4),
-        status: "en_attente",
-        isLegalDeadline: false,
-        assignee: "Me Otmane Bourzah",
-      },
-    ],
-    appointments: [
-      {
-        id: "apt-1",
-        title: "Réunion préparation plaidoirie — Sté Atlas Négoce",
-        clientName: client2.fullName,
-        date: offsetDate(0),
-        time: "15:30",
-        location: "Cabinet — Meknès",
-        notes: "Vérification des pièces originales et calcul des dépens.",
-      },
-      {
-        id: "apt-2",
-        title: "Signature convention d'honoraires — M. Driss Harraz",
-        clientName: client1.fullName,
-        date: offsetDate(2),
-        time: "11:00",
-        location: "Cabinet — Meknès",
-        notes: "Conformité Art. 54 Loi 66.23",
-      },
-    ],
-    invoices: [
-      {
-        id: "inv-1",
-        number: "NH-2026-001",
-        kind: "honoraires",
-        clientId: client2.id,
-        clientName: client2.fullName,
-        dossierRef: "#102",
-        dossierId: "mahakim-163-2025-1401-159",
-        issueDate: offsetDate(-12),
-        dueDate: offsetDate(18),
-        items: [
-          {
-            description: "Honoraires 1ère instance — Procédure immobilière TPI El Hajeb",
-            amountHt: 10000,
-          },
-        ],
-        amountHt: invHt,
-        tvaRate: 10,
-        amountTva: invTva,
-        amountTtc: invTtc,
-        amountInWordsFr: formatMadAmountInWordsFr(invTtc),
-        amountInWordsAr: formatMadAmountInWordsAr(invTtc),
-        status: "payee",
-        paidAt: offsetDate(-5),
-      },
-      {
-        id: "inv-2",
-        number: "NH-2026-002",
-        kind: "honoraires",
-        clientId: client1.id,
-        clientName: client1.fullName,
-        dossierRef: "#101",
-        dossierId: realDossier1?.id,
-        issueDate: offsetDate(-8),
-        dueDate: offsetDate(7),
-        items: [
-          {
-            description: "Provision d'honoraires — Affaire civile TPI Meknès (2024/1201/1)",
-            amountHt: 6000,
-          },
-        ],
-        amountHt: inv2Ht,
-        tvaRate: 10,
-        amountTva: inv2Tva,
-        amountTtc: inv2Ttc,
-        amountInWordsFr: formatMadAmountInWordsFr(inv2Ttc),
-        amountInWordsAr: formatMadAmountInWordsAr(inv2Ttc),
-        status: "non_payee",
-      },
-    ],
-    documents: [
-      {
-        id: "doc-1",
-        title: "Rapport d'expertise foncière — Dossier 2025/1401/159",
-        category: "piece",
-        dossierRef: "#102",
-        dossierId: "mahakim-163-2025-1401-159",
-        createdAt: offsetDate(-5),
-        contentPreview: "Rapport technique déposé au greffe du TPI d'El Hajeb concluant à la divisibilité du titre foncier.",
-      },
-      {
-        id: "doc-2",
-        title: "Jugement N° 757 — TPI Meknès (2024/1201/1)",
-        category: "jugement",
-        dossierRef: "#101",
-        dossierId: realDossier1?.id,
-        createdAt: offsetDate(-2),
-        contentPreview: "Extrait synchronisé depuis Mahakim.ma : حكم قطعي رقم 757.",
-      },
-    ],
+    clients: [],
+    dossiers: [],
+    consultations: [],
+    tasks: [],
+    appointments: [],
+    invoices: [],
+    documents: [],
     templates: DEFAULT_LEGAL_TEMPLATES,
-    professionals: [
-      {
-        id: "pro-1",
-        fullName: "Me Abdelkrim Benjelloun",
-        role: "commissaire_judiciaire",
-        city: "Meknès / El Hajeb",
-        phone: "+212 6 62 11 45 70",
-        email: "huissier.benjelloun@exemple.ma",
-        specialty: "Notifications & Constats immobiliers",
-      },
-      {
-        id: "pro-2",
-        fullName: "M. Said El Alaoui",
-        role: "expert_judiciaire",
-        city: "Meknès",
-        phone: "+212 6 61 73 20 15",
-        email: "expert.alaoui@exemple.ma",
-        specialty: "Expertise foncière & topographique assermentée",
-      },
-      {
-        id: "pro-3",
-        fullName: "Mme Salma Berrada",
-        role: "traducteur",
-        city: "Rabat",
-        phone: "+212 6 63 88 12 90",
-        email: "traduction.berrada@exemple.ma",
-        specialty: "Traduction assermentée AR / FR / EN",
-      },
-    ],
+    professionals: [],
     team: [
       {
-        id: "tm-1",
-        fullName: "Me Otmane Bourzah",
-        email: "contact@cabinet-exemple.ma",
+        id: `tm-${user.id}`,
+        fullName: user.fullName,
+        email: user.email,
         role: "avocat",
         online: true,
         canBilling: true,
-        joinedAt: offsetDate(-60),
-      },
-      {
-        id: "tm-2",
-        fullName: "Me Sara El Amrani",
-        email: "s.elamrani@cabinet-bourzah.ma",
-        role: "collaborateur",
-        online: false,
-        canBilling: false,
-        joinedAt: offsetDate(-25),
+        joinedAt: user.createdAt || offsetDate(0),
       },
     ],
     teamMessages: [
       {
-        id: "msg-1",
-        senderName: "Me Otmane Bourzah",
-        senderInitials: "OB",
-        text: "Bienvenue dans l'espace collaboratif Massattir — les synchronisations Mahakim.ma sont actives.",
+        id: `msg-welcome-${Date.now()}`,
+        senderName: "AvocatPro",
+        senderInitials: "AP",
+        text: `Bienvenue ${user.fullName} sur votre espace AvocatPro. Importez un dossier depuis Mahakim.ma ou configurez votre entête, signature et cachet dans Paramètres.`,
         createdAt: now,
       },
     ],
     notifications: [
       {
-        id: "notif-1",
-        type: "mahakim",
-        titleFr: "Nouvelle audience détectée sur Mahakim.ma (#102)",
-        titleAr: "تم رصد جلسة جديدة على محاكم.ما (#102)",
-        bodyFr: "TPI d'El Hajeb · Dossier 2025/1401/159 renvoyé pour mémoire en réplique.",
-        bodyAr: "المحكمة الابتدائية بالحاجب · تأخير الملف 2025/1401/159 لإعداد مذكرة التعقيب.",
-        createdAt: now,
-        read: false,
-      },
-      {
-        id: "notif-2",
-        type: "delai",
-        titleFr: "Convention d'honoraires manquante (Art. 54 Loi 66.23)",
-        titleAr: "اتفاقية أتعاب غير موقعة (المادة 54 من القانون 66.23)",
-        bodyFr: "Le dossier #101 ne dispose pas encore d'une convention d'honoraires signée.",
-        bodyAr: "الملف رقم #101 لم يتم إرفاق اتفاقية الأتعاب الموقعة به بعد.",
+        id: `notif-welcome-${Date.now()}`,
+        type: "system",
+        titleFr: "Espace AvocatPro initialisé",
+        titleAr: "تم تهيئة فضاء AvocatPro الخاص بكم",
+        bodyFr:
+          "Votre cabinet privé est isolé et prêt. Vous pouvez personnaliser votre logo, signature et cachet dans Paramètres.",
+        bodyAr:
+          "مكتبكم الخاص جاهز ومعزول بالكامل. يمكنكم إضافة شعار المكتب والتوقيع والخاتم من الإعدادات.",
         createdAt: now,
         read: false,
       },
@@ -731,31 +354,272 @@ async function buildInitialCabinetData(): Promise<FullCabinetData> {
   };
 }
 
-export async function readFullCabinetDb(): Promise<FullCabinetData> {
+async function buildPartnerStarterCabinetData(
+  user: SaasUser
+): Promise<FullCabinetData> {
+  const now = new Date().toISOString();
+  const base = buildEmptyUserCabinetData(user);
+
+  const client1: CabinetClient = {
+    id: "cli-partner-1",
+    fullName: "حراز ادريس (M. Driss Harraz)",
+    type: "personne_physique",
+    cinOrRc: "D482910",
+    phone: "+212 6 61 24 88 19",
+    whatsapp: "212661248819",
+    email: "d.harraz@exemple.ma",
+    address: "Avenue Mohammed V, Meknès",
+    nationality: "Marocaine",
+    profession: "Commerçant",
+    hasFeeAgreement: false,
+    portalToken: `cli-${user.id.slice(0, 6)}-harraz`,
+    createdAt: offsetDate(-30),
+  };
+
+  let realDossier1: CabinetDossier | null = null;
   try {
-    if (fs.existsSync(FULL_DB_PATH)) {
-      const raw = fs.readFileSync(FULL_DB_PATH, "utf-8");
-      const parsed = JSON.parse(raw) as FullCabinetData;
-      if (parsed && parsed.settings && Array.isArray(parsed.dossiers)) {
-        return parsed;
-      }
+    const live = await lookupMahakimDossier({
+      year: "2024",
+      caseCode: "1201",
+      caseNumber: "1",
+      courtId: "161",
+      appealCourtId: "160",
+      courtNameAr: "المحكمة الابتدائية بمكناس",
+      courtNameFr: "TPI de Meknès",
+      courtLevel: "first_instance",
+    });
+    if (live.found && live.dossier) {
+      realDossier1 = {
+        ...live.dossier,
+        internalRef: "#101",
+        title: live.dossier.subjectAr || "أداء تعويض — مدني متنوع",
+        clientId: client1.id,
+        clientName: client1.fullName,
+        opposingParty: live.dossier.parties[1]?.fullNameAr || "الطرف المدعى عليه",
+        stage: "juge",
+        degree: "1ere_instance",
+        ownership: "personnel",
+        responsibleLawyer: user.fullName,
+        agreedFees: 12000,
+        hasFeeAgreement: false,
+        portalToken: `dos-${user.id.slice(0, 6)}-101`,
+        redactionStatus: "a_rediger",
+        redactionNote:
+          "Vérifier le délai d'appel (Art. 134 CPC) et préparer la note de synthèse",
+        importedAt: now,
+        lastSyncedAt: now,
+        hasUnreadUpdate: false,
+        notes: [
+          {
+            id: "n-1",
+            text: "Dossier synchronisé en direct depuis le portail mahakim.ma.",
+            createdAt: now,
+            author: user.fullName,
+          },
+        ],
+        accounting: [
+          {
+            id: "acc-1",
+            date: offsetDate(-15),
+            kind: "honoraires",
+            label: "Provision initiale d'honoraires (1ère instance)",
+            amount: 6000,
+            billed: true,
+          },
+        ],
+        journal: [
+          {
+            id: "j-1",
+            date: now,
+            channel: "automatique",
+            text: "Synchronisation live réussie avec mahakim.ma.",
+            author: "Système Mahakim",
+          },
+        ],
+      };
     }
   } catch {
-    // re-seed if unreadable
+    // non-fatal if mahakim timeout during cold start
   }
 
-  const seeded = await buildInitialCabinetData();
-  writeFullCabinetDb(seeded);
+  const invHt = 6000;
+  const invTva = 600;
+  const invTtc = 6600;
+
+  base.clients = [client1];
+  base.dossiers = realDossier1 ? [realDossier1] : [];
+  base.invoices = [
+    {
+      id: "inv-partner-1",
+      number: "AVP-2026-001",
+      kind: "honoraires",
+      clientId: client1.id,
+      clientName: client1.fullName,
+      dossierRef: realDossier1?.internalRef || "#101",
+      dossierId: realDossier1?.id,
+      issueDate: offsetDate(-8),
+      dueDate: offsetDate(7),
+      items: [
+        {
+          description: "Provision d'honoraires — Affaire civile TPI Meknès (2024/1201/1)",
+          amountHt: invHt,
+        },
+      ],
+      amountHt: invHt,
+      tvaRate: 10,
+      amountTva: invTva,
+      amountTtc: invTtc,
+      amountInWordsFr: formatMadAmountInWordsFr(invTtc),
+      amountInWordsAr: formatMadAmountInWordsAr(invTtc),
+      status: "non_payee",
+    },
+  ];
+  base.teamMessages = [
+    {
+      id: "msg-partner-init",
+      senderName: user.fullName,
+      senderInitials: buildInitials(user.fullName),
+      text: "Bienvenue dans AvocatPro — votre espace Partenaire Permanent est connecté à Mahakim.ma et à la Bibliothèque Juridique Marocaine.",
+      createdAt: now,
+    },
+  ];
+  return base;
+}
+
+export async function readCabinetForUserAsync(
+  user: SaasUser
+): Promise<FullCabinetData> {
+  const userId = user.id;
+
+  if (!isSupabaseRpcConfigured()) {
+    const filePath = path.join(CABINETS_DIR, `${userId}.json`);
+    try {
+      if (fs.existsSync(filePath)) {
+        const parsed = JSON.parse(
+          fs.readFileSync(filePath, "utf-8")
+        ) as FullCabinetData;
+        if (parsed && parsed.settings && Array.isArray(parsed.dossiers)) {
+          return parsed;
+        }
+      }
+    } catch {
+      // re-seed
+    }
+
+    const seeded = isPartnerUser(user)
+      ? await buildPartnerStarterCabinetData(user)
+      : buildEmptyUserCabinetData(user);
+    await writeCabinetForUserAsync(userId, seeded);
+    return seeded;
+  }
+
+  const res = await callAvocatProRpc<{
+    found: boolean;
+    data?: FullCabinetData | null;
+  }>("get_cabinet", { userId });
+
+  if (res.found && res.data && res.data.settings) {
+    return {
+      ...res.data,
+      ownerUserId: userId,
+      templates:
+        Array.isArray(res.data.templates) && res.data.templates.length > 0
+          ? res.data.templates
+          : DEFAULT_LEGAL_TEMPLATES,
+    };
+  }
+
+  const seeded = isPartnerUser(user)
+    ? await buildPartnerStarterCabinetData(user)
+    : buildEmptyUserCabinetData(user);
+  await writeCabinetForUserAsync(userId, seeded);
   return seeded;
 }
 
-export function writeFullCabinetDb(data: FullCabinetData): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+export async function writeCabinetForUserAsync(
+  userId: string,
+  data: FullCabinetData
+): Promise<void> {
+  const payload: FullCabinetData = { ...data, ownerUserId: userId };
+  if (!isSupabaseRpcConfigured()) {
+    if (!fs.existsSync(CABINETS_DIR)) {
+      fs.mkdirSync(CABINETS_DIR, { recursive: true });
+    }
+    fs.writeFileSync(
+      path.join(CABINETS_DIR, `${userId}.json`),
+      JSON.stringify(payload, null, 2),
+      "utf-8"
+    );
+    return;
   }
-  fs.writeFileSync(FULL_DB_PATH, JSON.stringify(data, null, 2), "utf-8");
+
+  await callAvocatProRpc("set_cabinet", { userId, data: payload });
 }
 
 export function generatePortalToken(): string {
   return makeToken();
+}
+
+export async function findCabinetByPortalTokenAsync(
+  token: string
+): Promise<FullCabinetData | null> {
+  if (!token || token.length < 6) return null;
+
+  if (!isSupabaseRpcConfigured()) {
+    if (!fs.existsSync(CABINETS_DIR)) return null;
+    for (const file of fs.readdirSync(CABINETS_DIR)) {
+      if (!file.endsWith(".json")) continue;
+      try {
+        const parsed = JSON.parse(
+          fs.readFileSync(path.join(CABINETS_DIR, file), "utf-8")
+        ) as FullCabinetData;
+        if (
+          parsed.clients?.some((c) => c.portalToken === token) ||
+          parsed.dossiers?.some((d) => d.portalToken === token)
+        ) {
+          return parsed;
+        }
+      } catch {
+        // skip
+      }
+    }
+    return null;
+  }
+
+  const url = (
+    process.env.SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  const key = (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    ""
+  ).trim();
+  const secret = (process.env.AVOCATPRO_DB_SECRET || "").trim();
+  if (!url || !key || !secret) return null;
+
+  try {
+    const res = await fetch(`${url}/rest/v1/rpc/avocatpro_portal_lookup`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({ p_secret: secret, p_token: token }),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      found?: boolean;
+      data?: FullCabinetData;
+    };
+    return json.found && json.data ? json.data : null;
+  } catch {
+    return null;
+  }
 }

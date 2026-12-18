@@ -108,7 +108,7 @@ export function DossiersModule({
 
   function exportDossiersCsv() {
     downloadCsv(
-      "massattir-dossiers.csv",
+      "avocatpro-dossiers.csv",
       ["Ref", "N° Mahakim", "Titre", "Client", "Partie adverse", "Juridiction", "Degré", "Prochaine audience", "Statut"],
       filtered.map((d) => [
         d.internalRef,

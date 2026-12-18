@@ -5,10 +5,11 @@ import {
   verifyPassword,
 } from "@/lib/saas-auth";
 import {
-  appendAuditLog,
-  readSaasDb,
+  evaluateUserAccess,
+  readSaasStateAsync,
+  recordAuditLogAsync,
   sanitizeUser,
-  writeSaasDb,
+  saveUserAsync,
 } from "@/lib/saas-db";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +31,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const db = readSaasDb();
+    const db = await readSaasStateAsync();
     const user = db.users.find((u) => u.email.toLowerCase() === email);
 
     if (!user || !verifyPassword(password, user.passwordHash)) {
@@ -44,28 +45,35 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Ce compte a été suspendu par l'administrateur de la plateforme.",
+            "Ce compte a été suspendu par l'administrateur AvocatPro.",
         },
         { status: 403 }
       );
     }
 
-    user.lastLoginAt = new Date().toISOString().slice(0, 10);
-    appendAuditLog(db, {
-      actorEmail: user.email,
+    const updated = {
+      ...user,
+      lastLoginAt: new Date().toISOString().slice(0, 10),
+    };
+    await saveUserAsync(updated);
+    await recordAuditLogAsync({
+      actorEmail: updated.email,
       action: "USER_LOGIN",
-      target: user.email,
-      details: `Connexion réussie (rôle: ${user.role}).`,
+      target: updated.email,
+      details: `Connexion réussie (rôle: ${updated.role}${updated.isPartner ? ", Partenaire Permanent" : ""}).`,
     });
-    writeSaasDb(db);
 
     const token = createSessionToken({
-      uid: user.id,
-      email: user.email,
-      role: user.role,
+      uid: updated.id,
+      email: updated.email,
+      role: updated.role,
     });
 
-    const res = NextResponse.json({ user: sanitizeUser(user) });
+    const access = evaluateUserAccess(updated);
+    const res = NextResponse.json({
+      user: sanitizeUser(updated),
+      access,
+    });
     setSessionCookie(res, token);
     return res;
   } catch (err) {
