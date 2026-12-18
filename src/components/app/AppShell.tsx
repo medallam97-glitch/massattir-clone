@@ -2,7 +2,9 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   BarChart3,
   Bell,
   BookOpen,
@@ -21,6 +23,7 @@ import {
   LayoutDashboard,
   LifeBuoy,
   LogOut,
+  Megaphone,
   Menu,
   MessageCircle,
   MessageSquareText,
@@ -31,6 +34,7 @@ import {
   Search,
   Send,
   Settings,
+  Shield,
   Sparkles,
   Sun,
   UserCheck,
@@ -40,6 +44,7 @@ import {
   X,
 } from "lucide-react";
 import { FullCabinetData } from "@/lib/cabinet-db";
+import type { PlatformConfig, PublicSaasUser } from "@/lib/saas-db";
 import { Lang } from "@/lib/i18n";
 import { CommandPalette } from "./CommandPalette";
 import { DashboardView } from "./DashboardView";
@@ -72,12 +77,17 @@ import {
 import { NavKey, tr } from "./types";
 
 export function AppShell() {
+  const router = useRouter();
   const [lang, setLang] = useState<Lang>("fr");
   const [darkMode, setDarkMode] = useState(false);
   const [activeNav, setActiveNav] = useState<NavKey>("dashboard");
   const [focusId, setFocusId] = useState<string | null>(null);
 
   const [db, setDb] = useState<FullCabinetData | null>(null);
+  const [authUser, setAuthUser] = useState<PublicSaasUser | null>(null);
+  const [impersonatedBy, setImpersonatedBy] = useState<string | null>(null);
+  const [platformConfig, setPlatformConfig] = useState<PlatformConfig | null>(null);
+  const [announcementDismissed, setAnnouncementDismissed] = useState(false);
   const [mahakimLive, setMahakimLive] = useState<boolean | null>(null);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -115,13 +125,14 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Load full cabinet DB & check Mahakim health
+  // Load full cabinet DB, SaaS auth session, & check Mahakim health
   useEffect(() => {
     async function load() {
       try {
-        const [cabRes, healthRes] = await Promise.all([
+        const [cabRes, healthRes, meRes] = await Promise.all([
           fetch("/api/cabinet"),
           fetch("/api/mahakim/health"),
+          fetch("/api/auth/me", { cache: "no-store" }),
         ]);
         if (cabRes.ok) {
           setDb((await cabRes.json()) as FullCabinetData);
@@ -129,6 +140,16 @@ export function AppShell() {
         if (healthRes.ok) {
           const h = (await healthRes.json()) as { reachable: boolean };
           setMahakimLive(Boolean(h.reachable));
+        }
+        if (meRes.ok) {
+          const me = (await meRes.json()) as {
+            user: PublicSaasUser | null;
+            impersonatedBy: string | null;
+            platformConfig: PlatformConfig | null;
+          };
+          setAuthUser(me.user);
+          setImpersonatedBy(me.impersonatedBy);
+          setPlatformConfig(me.platformConfig);
         }
       } catch {
         // ignore
@@ -177,6 +198,39 @@ export function AppShell() {
       </div>
     );
   }
+
+  // Maintenance Mode Gate (blocks non-super-admins when enabled in Super Admin console)
+  if (platformConfig?.maintenanceMode && authUser?.role !== "super_admin") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0f172a] p-6 text-white">
+        <div className="max-w-md space-y-4 rounded-2xl border border-[#c9a24b]/30 bg-[#1e293b] p-8 text-center shadow-2xl">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#9f2a2a]/20 text-[#f87171]">
+            <AlertTriangle className="h-7 w-7" />
+          </div>
+          <h1 className="font-editorial text-2xl font-semibold">
+            {tr(lang, "Maintenance en cours", "المنصة في وضع الصيانة")}
+          </h1>
+          <p className="text-xs leading-relaxed text-white/75">
+            {tr(
+              lang,
+              "La plateforme Massattir est temporairement en maintenance. Veuillez réessayer dans quelques minutes.",
+              "منصة مساطير تخضع حالياً لصيانة مجدولة. يرجى المحاولة بعد قليل."
+            )}
+          </p>
+          <Link
+            href="/admin"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#c9a24b] px-4 py-2.5 text-xs font-bold text-[#0f172a]"
+          >
+            <Shield className="h-4 w-4" />
+            {tr(lang, "Accès Super Admin", "دخول المشرف العام")}
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const displayUserName = authUser?.fullName || db.settings.lawyerName;
+  const displayBarreau = authUser?.barreau || db.settings.barreau;
 
   const unreadNotifs = db.notifications.filter((n) => !n.read).length;
   const redactionCount = db.dossiers.filter((d) => d.redactionStatus === "a_rediger").length;
@@ -418,6 +472,17 @@ export function AppShell() {
 
       {/* Bottom Profile & Language Footer */}
       <div className="border-t border-white/10 p-3 text-xs">
+        <Link
+          href="/admin"
+          className={`mb-2 flex w-full items-center justify-center gap-2 rounded-lg py-2 font-bold transition ${
+            authUser?.role === "super_admin"
+              ? "bg-[#c9a24b] text-[#0f172a] hover:bg-[#d4ae5c]"
+              : "border border-[#c9a24b]/35 bg-[#c9a24b]/10 text-[#d4ae5c] hover:bg-[#c9a24b]/20"
+          }`}
+        >
+          <Shield className="h-3.5 w-3.5" />
+          {tr(lang, "Console Super Admin", "لوحة المشرف العام")}
+        </Link>
         <button
           type="button"
           onClick={() => setLang((l) => (l === "fr" ? "ar" : "fr"))}
@@ -428,16 +493,20 @@ export function AppShell() {
         </button>
         <div className="flex items-center justify-between px-1 pt-1">
           <div className="truncate">
-            <div className="truncate font-bold text-white">{db.settings.lawyerName}</div>
-            <div className="truncate text-[10px] text-white/50">{db.settings.barreau}</div>
+            <div className="truncate font-bold text-white">{displayUserName}</div>
+            <div className="truncate text-[10px] text-white/50">{displayBarreau}</div>
           </div>
-          <Link
-            href="/connexion"
+          <button
+            type="button"
+            onClick={async () => {
+              await fetch("/api/auth/logout", { method: "POST" });
+              router.push("/connexion");
+            }}
             title={tr(lang, "Déconnexion", "تسجيل الخروج")}
             className="rounded-lg p-1.5 text-white/60 hover:bg-white/10 hover:text-white"
           >
             <LogOut className="h-4 w-4" />
-          </Link>
+          </button>
         </div>
       </div>
     </div>
@@ -535,6 +604,16 @@ export function AppShell() {
 
             {/* Right Header Controls */}
             <div className="flex items-center gap-2">
+              {authUser?.role === "super_admin" && (
+                <Link
+                  href="/admin"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#141c2b] px-3 py-1 text-[11px] font-bold text-[#d4ae5c] ring-1 ring-[#c9a24b]/50 hover:bg-[#1f2a3d]"
+                >
+                  <Shield className="h-3 w-3" />
+                  Super Admin
+                </Link>
+              )}
+
               {/* Live Mahakim.ma Pill */}
               <button
                 type="button"
@@ -636,6 +715,58 @@ export function AppShell() {
 
         {/* Active Module Content */}
         <main className="mx-auto w-full max-w-6xl flex-1 p-4 sm:p-6">
+          {/* Super Admin Impersonation Banner */}
+          {impersonatedBy && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#c9a24b] bg-[#141c2b] px-4 py-2.5 text-xs text-white shadow-sm">
+              <div className="flex items-center gap-2">
+                <Shield className="h-4 w-4 text-[#d4ae5c]" />
+                <span>
+                  {tr(
+                    lang,
+                    `Mode Impersonation Super Admin — connecté en tant que ${authUser?.email}`,
+                    `وضع الدخول المباشر للمشرف العام — متصل بصفة ${authUser?.email}`
+                  )}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await fetch("/api/admin", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "stopImpersonating" }),
+                  });
+                  if (res.ok) router.push("/admin");
+                }}
+                className="rounded-lg bg-[#c9a24b] px-3 py-1 font-bold text-[#0f172a] hover:bg-[#d4ae5c]"
+              >
+                {tr(lang, "Retour Super Admin", "العودة للمشرف العام")}
+              </button>
+            </div>
+          )}
+
+          {/* Global SaaS Broadcast Banner */}
+          {!announcementDismissed &&
+            (lang === "ar"
+              ? platformConfig?.globalAnnouncementAr || platformConfig?.globalAnnouncementFr
+              : platformConfig?.globalAnnouncementFr || platformConfig?.globalAnnouncementAr) && (
+              <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-[#c9a24b]/45 bg-[#c9a24b]/12 px-4 py-2.5 text-xs font-semibold text-[#141c2b]">
+                <span className="flex items-center gap-2">
+                  <Megaphone className="h-4 w-4 shrink-0 text-[#9a7a2e]" />
+                  {lang === "ar"
+                    ? platformConfig?.globalAnnouncementAr || platformConfig?.globalAnnouncementFr
+                    : platformConfig?.globalAnnouncementFr || platformConfig?.globalAnnouncementAr}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAnnouncementDismissed(true)}
+                  className="rounded p-1 text-[#5b6577] hover:bg-white/60"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
           {renderActiveView()}
         </main>
       </div>
