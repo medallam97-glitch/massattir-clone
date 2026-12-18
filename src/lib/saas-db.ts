@@ -129,12 +129,13 @@ export function evaluateUserAccess(user: SaasUser): AccessEvaluation {
     };
   }
 
-  const nowMs = Date.now();
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayMidnightMs = new Date(`${todayIso}T00:00:00Z`).getTime();
 
   if (user.status === "trial") {
     if (user.trialEndsAt) {
-      const endMs = new Date(`${user.trialEndsAt}T23:59:59Z`).getTime();
-      const diffDays = Math.ceil((endMs - nowMs) / 86400000);
+      const endMidnightMs = new Date(`${user.trialEndsAt}T00:00:00Z`).getTime();
+      const diffDays = Math.round((endMidnightMs - todayMidnightMs) / 86400000);
       if (diffDays <= 0) {
         return {
           allowed: false,
@@ -170,8 +171,10 @@ export function evaluateUserAccess(user: SaasUser): AccessEvaluation {
 
   if (user.status === "active") {
     if (user.subscriptionEndsAt && !user.subscriptionExempt) {
-      const endMs = new Date(`${user.subscriptionEndsAt}T23:59:59Z`).getTime();
-      if (endMs < nowMs) {
+      const endMidnightMs = new Date(
+        `${user.subscriptionEndsAt}T00:00:00Z`
+      ).getTime();
+      if (endMidnightMs < todayMidnightMs) {
         return {
           allowed: false,
           effectiveStatus: "expired",

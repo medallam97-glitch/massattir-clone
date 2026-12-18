@@ -142,24 +142,21 @@ function extractDateFromUrlOrText(str: string): string {
 function parseAdalaDocuments(html: string, nowIso: string): MoroccanLegalDocument[] {
   const docs: MoroccanLegalDocument[] = [];
   const seen = new Set<string>();
-  const linkRe =
-    /<a\b[^>]*href=["']([^"']*\/api\/uploads\/[^"']+\.pdf)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const pdfRe = /\/api\/uploads\/[^\s"'<>\\]+\.pdf/gi;
 
   let m: RegExpExecArray | null;
-  while ((m = linkRe.exec(html)) !== null && docs.length < 30) {
-    const rawHref = m[1].trim();
-    const fullUrl = rawHref.startsWith("http")
-      ? rawHref
-      : `https://adala.justice.gov.ma${rawHref.startsWith("/") ? "" : "/"}${rawHref}`;
+  while ((m = pdfRe.exec(html)) !== null && docs.length < 30) {
+    const rawHref = m[0].trim();
+    const fullUrl = `https://adala.justice.gov.ma${rawHref}`;
     if (seen.has(fullUrl)) continue;
     seen.add(fullUrl);
 
-    const anchorText = stripTags(m[2]);
     const fileTitle = decodeURIComponent(rawHref.split("/").pop() || "")
       .replace(/\.pdf$/i, "")
+      .replace(/-\d{10,14}$/, "")
       .replace(/[-_]+/g, " ")
       .trim();
-    const title = anchorText.length >= 8 ? anchorText : fileTitle || "Texte Adala Justice";
+    const title = fileTitle.length >= 4 ? fileTitle : "Texte officiel Adala Justice";
     const pubDate = extractDateFromUrlOrText(rawHref);
     const refMatch = title.match(/(?:رقم|n°|N°)\s*([0-9]+(?:[.-][0-9]+)+)/i);
 
@@ -172,7 +169,7 @@ function parseAdalaDocuments(html: string, nowIso: string): MoroccanLegalDocumen
       category: classifyMoroccanLegalCategory(title),
       sourceName: "Portail Adala — Ministère de la Justice",
       sourceUrl: fullUrl,
-      documentReference: fullUrl.split("/").pop() || fullUrl,
+      documentReference: decodeURIComponent(rawHref.split("/").pop() || fullUrl),
       lastVerifiedAt: nowIso,
       status: inferStatusFromTitle(title),
       summaryFr: `Publication officielle collectée depuis le portail Adala du Ministère de la Justice (${pubDate}).`,
