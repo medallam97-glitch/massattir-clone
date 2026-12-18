@@ -51,9 +51,12 @@ export function canonicalizeEmail(email: string): string {
 }
 
 export function normalizePhone(phone: string): string {
-  const digits = phone.replace(/[^\d]/g, "");
+  let digits = phone.replace(/[^\d]/g, "");
   if (!digits) return "";
-  if (digits.startsWith("0") && digits.length === 10) {
+  if (digits.startsWith("00")) {
+    digits = digits.slice(2);
+  }
+  if (digits.startsWith("0") && digits.length >= 9) {
     return `212${digits.slice(1)}`;
   }
   return digits;
